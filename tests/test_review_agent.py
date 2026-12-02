@@ -65,7 +65,7 @@ class ReviewToolsTests(unittest.TestCase):
             exported = export_review_package(pid, focus_asset_tag="P-101", utility_layer="water", buffer_m=30.0, workspace=ws)
             self.assertEqual(exported["status"], "ok")
             by_kind = {f["kind"]: f for f in exported["files"]}
-            self.assertEqual(set(by_kind), {"pdf", "csv", "dxf"})
+            self.assertEqual(set(by_kind), {"pdf", "csv", "dxf", "bcf"})
 
             # Verify PDF opens cleanly with PyMuPDF and contains traceable text
             pdf_path = Path(by_kind["pdf"]["path"])
@@ -216,7 +216,7 @@ class WebAgentAndMCPTests(unittest.TestCase):
             self.assertEqual(resp.status_code, 201, resp.json)
             task = resp.json
             self.assertEqual(task["status"], "completed")
-            self.assertEqual({a["kind"] for a in task["artifacts"]}, {"pdf", "csv", "dxf"})
+            self.assertEqual({a["kind"] for a in task["artifacts"]}, {"pdf", "csv", "dxf", "bcf"})
             tool_names = [t["name"] for t in task["tool_calls"]]
             self.assertIn("open_project", tool_names)
             self.assertIn("compare_revisions", tool_names)
@@ -395,7 +395,7 @@ class WebAgentAndMCPTests(unittest.TestCase):
                 self.assertEqual(res2.status_code, 200, res2.json)
                 t2 = res2.json
                 self.assertEqual(t2["status"], "completed")
-                self.assertEqual({a["kind"] for a in t2["artifacts"]}, {"pdf", "csv", "dxf"})
+                self.assertEqual({a["kind"] for a in t2["artifacts"]}, {"pdf", "csv", "dxf", "bcf"})
         finally:
             server.shutdown()
             server.server_close()

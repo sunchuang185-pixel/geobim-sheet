@@ -128,7 +128,7 @@ class MiningV03Tests(unittest.TestCase):
             r2 = client.post(f"/api/agent/tasks/{r1.json['task_id']}/reply", json={"selected_tag": "SP-101"})
             self.assertEqual(r2.status_code, 200, r2.json)
             self.assertEqual(r2.json["status"], "completed")
-            self.assertEqual({a["kind"] for a in r2.json["artifacts"]}, {"pdf", "csv", "dxf"})
+            self.assertEqual({a["kind"] for a in r2.json["artifacts"]}, {"pdf", "csv", "dxf", "bcf"})
 
             # 2. Multipart upload with local un-georeferenced IFC + DXF utility + explicit CGCS2000 override
             r3 = client.post(
@@ -145,7 +145,7 @@ class MiningV03Tests(unittest.TestCase):
             )
             self.assertEqual(r3.status_code, 201, r3.json)
             self.assertEqual(r3.json["status"], "completed")
-            self.assertEqual({a["kind"] for a in r3.json["artifacts"]}, {"pdf", "csv", "dxf"})
+            self.assertEqual({a["kind"] for a in r3.json["artifacts"]}, {"pdf", "csv", "dxf", "bcf"})
 
 
 if __name__ == "__main__":

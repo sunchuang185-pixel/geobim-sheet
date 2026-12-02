@@ -1,4 +1,4 @@
-"""Configurable utility clearance rules for industrial and mining site reviews."""
+"""Configurable 2D horizontal + 3D vertical utility clearance rules for mining & industrial sites."""
 
 from __future__ import annotations
 
@@ -15,8 +15,6 @@ class ClearanceRule:
     guidance: str
 
 
-# Default mining / industrial plant site pipeline & slope clearance baseline
-# (Customizable per company/project; values represent conservative pre-review thresholds in metres)
 DEFAULT_CLEARANCE_RULES: dict[str, ClearanceRule] = {
     "water": ClearanceRule(
         layer="water",
@@ -32,7 +30,7 @@ DEFAULT_CLEARANCE_RULES: dict[str, ClearanceRule] = {
         min_horizontal_m=5.0,
         min_vertical_m=0.8,
         rule_code="MINE-CLR-SLURRY-01",
-        guidance="高压矿浆/尾矿管线与建构筑物最小水平参考净距 ≥ 5.0 m，需预留检修与防泄漏通道。",
+        guidance="高压矿浆/尾矿管线与建构筑物最小水平参考净距 ≥ 5.0 m，交叉垂直净距 ≥ 0.8 m，需预留检修与防泄漏通道。",
     ),
     "power": ClearanceRule(
         layer="power",
@@ -63,6 +61,16 @@ DEFAULT_CLEARANCE_RULES: dict[str, ClearanceRule] = {
 UTILITY_REVIEW_LAYERS = ("water", "slurry", "power", "drainage", "slope")
 
 
+def estimate_foundation_depth_m(asset_name: str, asset_tag: str = "") -> float:
+    """Return conservative default foundation embedment depth (m) when IFC lacks foundation geometry."""
+    text = f"{asset_tag} {asset_name}".lower()
+    if any(k in text for k in ("slurry", "pump", "泵房", "渣浆", "crusher", "粗碎", "concentrator", "选矿")):
+        return 2.5
+    if any(k in text for k in ("thickener", "浓密机", "tank", "水池", "水箱")):
+        return 2.0
+    return 1.5
+
+
 def evaluate_clearance(
     *,
     layer: str,
@@ -71,18 +79,53 @@ def evaluate_clearance(
     intersects_rev_b: bool,
     elevation_missing: bool,
     buffer_m: float,
+    bury_depth_m: float | None = None,
+    diameter_mm: float | None = None,
+    foundation_depth_m: float = 2.0,
 ) -> dict:
-    """Evaluate planar clearance against mining/industrial ruleset without fabricating 3D depth."""
+    """Evaluate both 2D horizontal and 3D vertical clearance without fabricating missing depths."""
     rule = DEFAULT_CLEARANCE_RULES.get(layer)
     min_h = rule.min_horizontal_m if rule else 3.0
     min_v = rule.min_vertical_m if rule else 0.5
     rule_code = rule.rule_code if rule else "SITE-CLR-GEN-01"
     delta = distance_rev_b_m - distance_rev_a_m
 
+    # Vertical clearance computation (pipe crown vs foundation bottom, strictly when bury_depth_m is known)
+    vertical_clearance_m: float | None = None
+    if layer == "slope":
+        vertical_status = "surface_slope"
+    elif elevation_missing or bury_depth_m is None:
+        vertical_status = "待核实高程"
+    else:
+        pipe_radius_m = (float(diameter_mm) / 2000.0) if diameter_mm else 0.15
+        pipe_crown_depth = max(0.0, float(bury_depth_m) - pipe_radius_m)
+        # Positive gap means pipe crown is deeper than foundation bottom; negative means pipe lies inside foundation zone
+        gap = round(pipe_crown_depth - float(foundation_depth_m), 3)
+        vertical_clearance_m = gap
+        if not (intersects_rev_b or distance_rev_b_m < min_h):
+            vertical_status = "horizontal_clear"
+        elif gap < min_v:
+            vertical_status = "vertical_conflict"
+        else:
+            vertical_status = "vertical_ok"
+
     if intersects_rev_b or distance_rev_b_m <= 0.01:
-        compliance = "violation"
-        severity = "critical"
-        reason = f"新版设备轮廓与{rule.label_zh if rule else layer}平面交叠/压占（违反 {rule_code}，最小净距要求 {min_h:g} m），必须复核"
+        if vertical_status == "vertical_ok":
+            compliance = "warning"
+            severity = "high"
+            reason = (
+                f"新版设备轮廓与{rule.label_zh if rule else layer}平面交叉，"
+                f"但管顶较基础底低 {vertical_clearance_m:.2f} m（≥ {min_v:g} m，{rule_code} 竖向满足），仍需复核基础荷载与管线保护"
+            )
+        else:
+            compliance = "violation"
+            severity = "critical"
+            v_detail = (
+                f"且竖向落入基础埋深区（基础约 {foundation_depth_m:g} m，管线埋深 {bury_depth_m:g} m，竖向净距 {vertical_clearance_m:+.2f} m < {min_v:g} m）"
+                if vertical_status == "vertical_conflict"
+                else ""
+            )
+            reason = f"新版设备轮廓与{rule.label_zh if rule else layer}平面交叠/压占{v_detail}（违反 {rule_code}，最小水平净距 {min_h:g} m），必须复核"
     elif distance_rev_b_m < min_h:
         compliance = "violation"
         severity = "high"
@@ -109,6 +152,9 @@ def evaluate_clearance(
         "severity": severity,
         "min_horizontal_clearance_m": min_h,
         "min_vertical_clearance_m": min_v,
+        "foundation_depth_m": foundation_depth_m,
+        "vertical_clearance_m": vertical_clearance_m,
+        "vertical_status": vertical_status,
         "rule_code": rule_code,
         "rule_guidance": rule.guidance if rule else "",
         "review_reason": reason,

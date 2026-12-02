@@ -50,7 +50,17 @@
     table.issues-table th, table.issues-table td { border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: left; vertical-align: top; }
     table.issues-table th { color: #bcccac; font: 600 11px var(--mono); white-space: nowrap; }
     .flag-elev { color: #ffb8a7; font-weight: 650; }
-    @media (max-width: 960px) { .agent-layout { grid-template-columns: 1fr; padding: 16px; } }
+    .flag-ok { color: #9de0a8; font-weight: 600; }
+    .cmp-map-frame { position: relative; height: 420px; margin-top: 10px; border-radius: 9px; border: 1px solid var(--line); background: radial-gradient(ellipse at center, #2d4034 0%, #1d2b23 70%, #17231c 100%); overflow: hidden; }
+    #cmp-map { width: 100%; height: 100%; display: block; }
+    .cmp-tooltip { position: absolute; left: 12px; bottom: 12px; max-width: 72%; background: #141e18eb; border: 1px solid #4c6252; border-radius: 7px; padding: 7px 10px; font-size: 12px; color: #e2ece3; pointer-events: none; line-height: 1.45; }
+    .cmp-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
+    .cmp-toggles { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); align-items: center; }
+    .cmp-toggles label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+    .cmp-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 11px; color: var(--muted); }
+    .cmp-legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .cmp-dot { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
+    @media (max-width: 960px) { .agent-layout { grid-template-columns: 1fr; padding: 16px; } .cmp-map-frame { height: 320px; } }
   </style>
   <script type="module" src="/static/agent.js"></script>
 </head>
@@ -144,20 +154,47 @@
         <div id="summary-body" class="summary-body">选择左侧演示场景（正常换版 / ID 变化 / 同名泵房 / 坐标缺失）或上传两版 IFC 与 GIS 管线图层后点击运行。</div>
       </section>
 
+      <section id="map-card" class="card" hidden>
+        <div class="cmp-toolbar">
+          <div>
+            <span class="eyebrow">INTERACTIVE BEFORE / AFTER PLAN VIEW</span>
+            <h3 id="cmp-map-title" style="margin-top:4px;">前后对照平面图（可缩放 · 悬停查看管线净距与规范）</h3>
+          </div>
+          <div class="cmp-toggles">
+            <label><input id="toggle-rev-a" type="checkbox" checked> Rev A 旧版</label>
+            <label><input id="toggle-rev-b" type="checkbox" checked> Rev B 新版</label>
+            <button id="cmp-zoom-in" type="button" class="button subdued" style="padding:4px 9px;">+</button>
+            <button id="cmp-zoom-out" type="button" class="button subdued" style="padding:4px 9px;">−</button>
+            <button id="cmp-zoom-reset" type="button" class="button subdued" style="padding:4px 9px;">⌖</button>
+          </div>
+        </div>
+        <div class="cmp-map-frame">
+          <svg id="cmp-map" role="img" aria-label="Interactive before and after revision comparison plan view"></svg>
+          <div id="cmp-tooltip" class="cmp-tooltip">悬停在位移设备或管线上查看净距、埋深及规范条文详情。</div>
+        </div>
+        <div class="cmp-legend">
+          <span><i class="cmp-dot" style="background:#f59e0b;border-bottom:1px dashed #fde68a;"></i>Rev A 旧版位置</span>
+          <span><i class="cmp-dot" style="background:#ef4444;"></i>Rev B 新版位置 / 位移矢量</span>
+          <span><i class="cmp-dot" style="background:#f87171;"></i>净距违规管线</span>
+          <span><i class="cmp-dot" style="background:#38bdf8;"></i>复核范围内管线</span>
+          <span><i class="cmp-dot" style="background:#d99b7c;"></i>台阶边坡线</span>
+        </div>
+      </section>
+
       <section id="artifacts-card" class="card" hidden>
         <span class="eyebrow">VERIFIED DELIVERABLES</span>
-        <h3 style="margin-top:6px;">评审成果下载（已核验文件落盘）</h3>
+        <h3 style="margin-top:6px;">评审成果下载（已核验文件落盘 · 含 BCF 2.1 协同问题单）</h3>
         <div id="artifact-grid" class="artifact-grid"></div>
         <div id="issues-wrap" class="issues-table-wrap" hidden>
           <table class="issues-table">
             <thead>
               <tr>
                 <th>编号</th>
-                <th>类别</th>
                 <th>设备位号</th>
-                <th>管线</th>
-                <th>距离 (A→B)</th>
-                <th>高程/埋深</th>
+                <th>管线 / 边坡</th>
+                <th>水平距离 (A→B)</th>
+                <th>规范 / 竖向状态</th>
+                <th>高程 / 埋深</th>
                 <th>说明</th>
               </tr>
             </thead>

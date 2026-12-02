@@ -12,19 +12,21 @@ from uuid import uuid4
 
 from pyproj import CRS
 
+from .bcf import bcf_zip_bytes
 from .core import (
     Asset,
     GISFeature,
     InputError,
     LAYERS,
     contains,
+    geometry_json,
     inspect_ifc_georeferencing,
     normalize,
     read_ifc,
     read_site_features,
 )
 from .exports import comparison_dxf_bytes, comparison_pdf_bytes, issues_csv_bytes
-from .rules import UTILITY_REVIEW_LAYERS, evaluate_clearance
+from .rules import UTILITY_REVIEW_LAYERS, estimate_foundation_depth_m, evaluate_clearance
 
 
 DEMO_REVIEW_DIR = Path(__file__).with_name("demo") / "review"
@@ -36,6 +38,7 @@ DEMO_SCENARIOS: dict[str, dict[str, str]] = {
         "rev_a": "mineworks-rev-a.ifc",
         "rev_b": "mineworks-rev-b.ifc",
         "gis": "mineworks-utilities.geojson",
+        "default_prompt": "对比这两版选矿厂设计，找出位置变动的设备。检查渣浆泵房附近全部管线与边坡需要复核的项目，生成一张前后对照图和一份问题清单。",
     },
     "mineworks_dxf": {
         "label": "矿山选矿厂 DXF 管网直读（CGCS2000 · 直接读取 CAD DXF 管网总图）",
@@ -43,6 +46,7 @@ DEMO_SCENARIOS: dict[str, dict[str, str]] = {
         "rev_a": "mineworks-rev-a.ifc",
         "rev_b": "mineworks-rev-b.ifc",
         "gis": "mineworks-utilities.dxf",
+        "default_prompt": "读取 CAD DXF 管网总图并对比两版选矿厂设计，检查渣浆泵房附近全部管线与边坡净距违规项，生成前后对照图、CSV 和 BCF 问题单。",
     },
     "mineworks_dup": {
         "label": "矿山同名设备（两座渣浆泵房 SP-101 / SP-102 触发反问续跑）",
@@ -50,6 +54,7 @@ DEMO_SCENARIOS: dict[str, dict[str, str]] = {
         "rev_a": "mineworks-dup-rev-a.ifc",
         "rev_b": "mineworks-dup-rev-b.ifc",
         "gis": "mineworks-utilities.geojson",
+        "default_prompt": "对比这两版选矿厂设计，找出位置变动的设备。检查渣浆泵房附近全部管线与边坡需要复核的项目，生成一张前后对照图和一份问题清单。",
     },
     "normal": {
         "label": "通用厂区正常换版（泵房 P-101 位移 + 给水管线缺埋深）",
@@ -57,6 +62,7 @@ DEMO_SCENARIOS: dict[str, dict[str, str]] = {
         "rev_a": "demoworks-rev-a.ifc",
         "rev_b": "demoworks-rev-b.ifc",
         "gis": "demoworks-utilities.geojson",
+        "default_prompt": "对比这两版设计，找出位置变动的设备。检查泵房附近有哪些给水管线需要复核，生成一张前后对照图和一份问题清单。",
     },
     "id_changed": {
         "label": "ID 变化（P-101 重导出后 GlobalId 变更）",
@@ -64,6 +70,7 @@ DEMO_SCENARIOS: dict[str, dict[str, str]] = {
         "rev_a": "demoworks-rev-a.ifc",
         "rev_b": "demoworks-rev-b-id-changed.ifc",
         "gis": "demoworks-utilities.geojson",
+        "default_prompt": "对比这两版设计，排查重导出导致 GlobalId 变化的设备并给出匹配依据，检查泵房周边给水管线，生成前后对照图和问题清单。",
     },
     "duplicate_pumps": {
         "label": "同名设备（两个名为 Pump station 的泵房 P-101 / P-102）",
@@ -71,6 +78,7 @@ DEMO_SCENARIOS: dict[str, dict[str, str]] = {
         "rev_a": "demoworks-dup-rev-a.ifc",
         "rev_b": "demoworks-dup-rev-b.ifc",
         "gis": "demoworks-utilities.geojson",
+        "default_prompt": "对比这两版设计，找出位置变动的设备。检查泵房附近有哪些给水管线需要复核，生成一张前后对照图和一份问题清单。",
     },
     "missing_crs": {
         "label": "坐标缺失（Rev B 缺少 IfcMapConversion / 投影坐标系）",
@@ -78,6 +86,7 @@ DEMO_SCENARIOS: dict[str, dict[str, str]] = {
         "rev_a": "demoworks-rev-a.ifc",
         "rev_b": "demoworks-no-crs.ifc",
         "gis": "demoworks-utilities.geojson",
+        "default_prompt": "检查两版模型的坐标系完整性，对比这两版设计并生成泵房周边给水管线复核清单。",
     },
 }
 
@@ -1006,6 +1015,7 @@ def check_utility_proximity(
         intersects_a = bool(geom_a is not None and geom_a.intersects(feat.geometry))
         delta = dist_b - dist_a
 
+        foundation_depth = estimate_foundation_depth_m(target["name"], target["tag"])
         eval_res = evaluate_clearance(
             layer=feat.layer,
             distance_rev_a_m=dist_a,
@@ -1013,6 +1023,9 @@ def check_utility_proximity(
             intersects_rev_b=intersects_b,
             elevation_missing=feat.elevation_missing,
             buffer_m=buffer_m,
+            bury_depth_m=feat.bury_depth_m,
+            diameter_mm=feat.diameter_mm,
+            foundation_depth_m=foundation_depth,
         )
 
         elevation_note = feat.elevation_note
@@ -1098,6 +1111,7 @@ def export_review_package(
     radius_m: float = 80.0,
     output_dir: str | None = None,
     include_dxf: bool = True,
+    include_bcf: bool = True,
     confirmed_matches: list[dict] | None = None,
     workspace: ReviewWorkspace = DEFAULT_WORKSPACE,
 ) -> dict:
@@ -1289,6 +1303,8 @@ def export_review_package(
                 "distance_rev_b_m": pitem["distance_rev_b_m"],
                 "min_horizontal_clearance_m": pitem["min_horizontal_clearance_m"],
                 "bury_depth_m": "" if pitem["bury_depth_m"] is None else pitem["bury_depth_m"],
+                "vertical_clearance_m": "" if pitem.get("vertical_clearance_m") is None else pitem["vertical_clearance_m"],
+                "vertical_status": pitem.get("vertical_status", ""),
                 "elevation_note": pitem["elevation_note"],
                 "crs": project.crs_string,
                 "summary": pitem["review_reason"],
@@ -1368,6 +1384,81 @@ def export_review_package(
                 }
             )
 
+    if include_bcf:
+        bcf_content = bcf_zip_bytes(csv_rows, project_id=project_id, center_xy=(center.x, center.y))
+        bcf_path = out_root / f"review-issues-{safe_tag}.bcfzip"
+        bcf_path.write_bytes(bcf_content)
+        if bcf_path.is_file() and bcf_path.stat().st_size > 0:
+            generated.append(
+                {
+                    "kind": "bcf",
+                    "label": "BIM 协同问题单 (BCF 2.1)",
+                    "filename": bcf_path.name,
+                    "path": str(bcf_path.resolve()),
+                    "size_bytes": bcf_path.stat().st_size,
+                    "mimetype": "application/octet-stream",
+                    "verified": True,
+                }
+            )
+
+    # Compact vector map payload for interactive SVG before/after plan view in Web UI
+    map_bg = {}
+    for lk in ("boundary", "slope", "roads", "drainage", "water", "slurry", "power"):
+        if gis_clipped.get(lk):
+            map_bg[lk] = [geometry_json(g) for g in gis_clipped[lk]]
+    map_moved = []
+    for m in raw_cmp["moved_assets"]:
+        fa, fb = m.get("_footprint_a"), m.get("_footprint_b")
+        if fa is None and fb is None:
+            continue
+        map_moved.append(
+            {
+                "tag": m["tag"],
+                "name": m["name"],
+                "displacement_m": m["displacement_m"],
+                "match_method": m["match_method"],
+                "rev_a_guid": m["rev_a_guid"],
+                "rev_b_guid": m["rev_b_guid"],
+                "centroid_a": m["centroid_rev_a"],
+                "centroid_b": m["centroid_rev_b"],
+                "footprint_a": geometry_json(fa.intersection(clip)) if (fa is not None and fa.intersects(clip)) else None,
+                "footprint_b": geometry_json(fb.intersection(clip)) if (fb is not None and fb.intersects(clip)) else None,
+            }
+        )
+    map_utils = []
+    for item in prox_for_draw:
+        cg = item.get("_clipped_geometry")
+        if cg is None or cg.is_empty:
+            continue
+        map_utils.append(
+            {
+                "utility_id": item["utility_id"],
+                "utility_name": item["utility_name"],
+                "layer": item["layer"],
+                "distance_rev_a_m": item["distance_rev_a_m"],
+                "distance_rev_b_m": item["distance_rev_b_m"],
+                "compliance_status": item.get("compliance_status"),
+                "rule_code": item.get("rule_code"),
+                "bury_depth_m": item.get("bury_depth_m"),
+                "vertical_clearance_m": item.get("vertical_clearance_m"),
+                "vertical_status": item.get("vertical_status"),
+                "elevation_note": item["elevation_note"],
+                "review_reason": item["review_reason"],
+                "geometry": geometry_json(cg),
+            }
+        )
+    map_preview = {
+        "center": [round(center.x, 3), round(center.y, 3)],
+        "radius_m": radius_m,
+        "crs": project.crs_string,
+        "focus_tag": target["tag"] or target["name"],
+        "focus_name": target["name"],
+        "background": map_bg,
+        "unchanged": [geometry_json(g) for g in unchanged_geoms],
+        "moved": map_moved,
+        "utilities": map_utils,
+    }
+
     return {
         "status": "ok",
         "project_id": project_id,
@@ -1385,6 +1476,7 @@ def export_review_package(
         "missing_elevation_count": proximity.get("missing_elevation_count", 0),
         "files": generated,
         "issues_preview": csv_rows[:25],
+        "map_preview": map_preview,
         "missing_info": proximity.get("missing_info", []),
         "traceability": {
             "project_id": project_id,

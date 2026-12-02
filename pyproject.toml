@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "geobim-sheet"
-version = "0.3.0"
+version = "0.4.0"
 description = "Open-source GIS/BIM drawing workspace and mining/industrial design revision review agent (MCP + Web)."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"

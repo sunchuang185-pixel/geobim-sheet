@@ -147,10 +147,15 @@ def create_app(*, data_dir: str | Path | None = None, llm_config: LLMConfig | No
             llm=agent.config.public_summary(),
             allow_upload=allow_upload,
             scenarios=[
-                {"id": key, "label": info["label"], "label_en": info["label_en"]}
+                {
+                    "id": key,
+                    "label": info["label"],
+                    "label_en": info["label_en"],
+                    "default_prompt": info.get("default_prompt", ""),
+                }
                 for key, info in DEMO_SCENARIOS.items()
             ],
-            default_prompt="对比这两版设计，找出位置变动的设备。检查泵房附近有哪些给水管线需要复核，生成一张前后对照图和一份问题清单。",
+            default_prompt=DEMO_SCENARIOS["mineworks"]["default_prompt"],
             recent_tasks=task_store.list_recent(10),
         )
 

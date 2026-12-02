@@ -396,13 +396,58 @@ def comparison_pdf_bytes(
             fit_text(sheet, right, y, line, 7.5, col_w)
             y -= 5.0 * mm
 
-    ty = min(y - 4 * mm, 90 * mm)
+    ty = min(y - 4 * mm, 92 * mm)
+    # Compact Vertical Bury-Depth & Foundation Clearance Profile Strip
+    if proximity_items and ty > 62 * mm:
+        strip_h = 22 * mm
+        strip_y = ty - strip_h + 1 * mm
+        sheet.saveState()
+        sheet.setFillColor(colors.HexColor("#f6f8f5"))
+        sheet.setStrokeColor(colors.HexColor("#c7d1ca"))
+        sheet.setLineWidth(0.5)
+        sheet.rect(right, strip_y, col_w, strip_h, stroke=1, fill=1)
+        ground_y = strip_y + strip_h - 6.5 * mm
+        sheet.setStrokeColor(colors.HexColor("#5c6f62"))
+        sheet.setLineWidth(0.8)
+        sheet.line(right + 2 * mm, ground_y, right + col_w - 2 * mm, ground_y)
+        sheet.setFillColor(ink)
+        fit_text(sheet, right + 2 * mm, ground_y + 1.5 * mm, "DEPTH PROFILE / 竖向埋深示意 (GL 0.0m)", 6.8, col_w - 4 * mm, "Helvetica-Bold")
+        # Draw foundation box on left
+        f_depth = float(proximity_items[0].get("foundation_depth_m") or 2.0)
+        px_per_m = 3.2 * mm
+        f_h = min(f_depth * px_per_m, 12 * mm)
+        sheet.setFillColor(colors.HexColor("#fca5a5"))
+        sheet.setStrokeColor(colors.HexColor("#b91c1c"))
+        sheet.rect(right + 4 * mm, ground_y - f_h, 24 * mm, f_h, stroke=1, fill=1)
+        sheet.setFillColor(colors.HexColor("#7f1d1d"))
+        fit_text(sheet, right + 5 * mm, ground_y - f_h + 1.5 * mm, f"基础 -{f_depth:g}m", 6.5, 22 * mm)
+        # Plot up to 4 utility pipe cross-sections
+        for idx, pitem in enumerate([p for p in proximity_items if p.get("layer") != "slope"][:4]):
+            cx = right + 36 * mm + idx * 21 * mm
+            bd = pitem.get("bury_depth_m")
+            if bd is None:
+                sheet.setStrokeColor(colors.HexColor("#dc2626"))
+                sheet.setDash(2, 1.5)
+                sheet.line(cx, ground_y, cx, ground_y - 9 * mm)
+                sheet.setDash()
+                sheet.setFillColor(colors.HexColor("#991b1b"))
+                fit_text(sheet, cx - 7 * mm, ground_y - 13 * mm, f"{pitem['utility_id']} 待核实", 6.2, 20 * mm)
+            else:
+                cy = ground_y - min(float(bd) * px_per_m, 11.5 * mm)
+                color = "#dc2626" if pitem.get("vertical_status") == "vertical_conflict" else "#0284c7"
+                sheet.setFillColor(colors.HexColor(color))
+                sheet.circle(cx, cy, 1.6 * mm, stroke=0, fill=1)
+                sheet.setFillColor(ink)
+                fit_text(sheet, cx - 7 * mm, strip_y + 1.2 * mm, f"{pitem['utility_id']}(-{bd:g}m)", 6.2, 20 * mm)
+        sheet.restoreState()
+        ty = strip_y - 4 * mm
+
     sheet.setStrokeColor(colors.HexColor("#c7d1ca"))
     sheet.line(right, ty + 3 * mm, right + col_w, ty + 3 * mm)
     ty -= 3 * mm
     sheet.setFillColor(ink)
     fit_text(sheet, right, ty, "TRACEABILITY / 可追溯信息", 9, col_w, "Helvetica-Bold")
-    ty -= 5.2 * mm
+    ty -= 5.0 * mm
     for label, val in (
         ("PROJECT ID", project_id),
         ("REV A (BEFORE)", rev_a_name),
@@ -414,10 +459,10 @@ def comparison_pdf_bytes(
         ("REV B GUID", focus_guid_b or "N/A"),
     ):
         sheet.setFillColor(muted)
-        fit_text(sheet, right, ty, f"{label}:", 7.2, 34 * mm, "Helvetica-Bold")
+        fit_text(sheet, right, ty, f"{label}:", 7.0, 34 * mm, "Helvetica-Bold")
         sheet.setFillColor(ink)
-        fit_text(sheet, right + 34 * mm, ty, str(val), 7.5, col_w - 34 * mm)
-        ty -= 4.7 * mm
+        fit_text(sheet, right + 34 * mm, ty, str(val), 7.2, col_w - 34 * mm)
+        ty -= 4.3 * mm
 
     sheet.showPage()
     sheet.save()
@@ -534,6 +579,8 @@ ISSUE_CSV_FIELDS = [
     "distance_rev_b_m",
     "min_horizontal_clearance_m",
     "bury_depth_m",
+    "vertical_clearance_m",
+    "vertical_status",
     "elevation_note",
     "crs",
     "summary",

@@ -205,6 +205,12 @@ class ReviewAgent:
             result = {"status": "error", "error": str(error), "missing_info": []}
 
         elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+        # Keep raw tool trace compact by omitting large map_preview geometry from tool_calls log
+        trace_result = (
+            {k: v for k, v in result.items() if k != "map_preview"}
+            if isinstance(result, dict) and "map_preview" in result
+            else result
+        )
         record = {
             "step": len(task["tool_calls"]) + 1,
             "name": name,
@@ -212,7 +218,7 @@ class ReviewAgent:
             "ok": ok and result.get("status") not in ("error",),
             "status": result.get("status", "ok" if ok else "error"),
             "duration_ms": elapsed_ms,
-            "result": result,
+            "result": trace_result,
         }
         task["tool_calls"].append(record)
 
@@ -249,6 +255,8 @@ class ReviewAgent:
                     )
             task["artifacts"] = verified_files
             task["issues_preview"] = result.get("issues_preview", [])
+            if result.get("map_preview"):
+                task["map_preview"] = result["map_preview"]
 
         self.store.save(task)
         return result

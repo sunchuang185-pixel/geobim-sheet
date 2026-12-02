@@ -150,7 +150,7 @@ def export_review_package(
     include_dxf: bool = True,
 ) -> dict:
     """Generate A3 before/after comparison PDF, traceable CSV issue list, and optional DXF on disk."""
-    return _export_review_package(
+    result = _export_review_package(
         project_id=project_id,
         focus_asset_guid=focus_asset_guid,
         focus_asset_tag=focus_asset_tag,
@@ -162,6 +162,8 @@ def export_review_package(
         include_dxf=include_dxf,
         workspace=DEFAULT_WORKSPACE,
     )
+    result.pop("map_preview", None)
+    return result
 
 
 def main():

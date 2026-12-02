@@ -29,11 +29,12 @@ All geometric calculations, CRS checks, distance queries, and drawing exports ar
 ## Features
 
 - **Classic Drawing Workspace (`/`)**: Pick an IFC asset, crop surrounding GIS layers by radius, and export A3 PDF or full-scale projected-CRS DXF.
-- **Revision Review Agent (`/agent`) — v0.3 Mining & Industrial Edition**:
-  - Built-in **CGCS2000 (`EPSG:4547`) Mineworks Concentrator** scenarios (`mineworks`, `mineworks_dxf`, `mineworks_dup`) alongside generic site scenarios (`normal`, `id_changed`, `duplicate_pumps`, `missing_crs`).
-  - Direct **CAD `.dxf` utility layer ingestion** in projected CRS metres (auto-mapping `WATER`, `SLURRY`, `POWER`, `DRAINAGE`, `SLOPE`, `ROADS`, `BOUNDARY`) in addition to WGS 84 GeoJSON.
-  - **Two-step explicit georeferencing (`georeference_project`)**: when an IFC lacks `IfcMapConversion`, reports exact missing fields and allows explicit EPSG CRS + origin/rotation override without guessing.
-  - **Mining/industrial clearance rules (`geobim_sheet/rules.py`)**: checks water, slurry/tailings, power cable trenches, flood drainage ditches, and bench slopes against configurable minimum horizontal clearances, flagging violations and marking missing bury depth as `待核实高程`.
+- **Revision Review Agent (`/agent`) — v0.4 Mining & Industrial Edition**:
+  - **Interactive Before/After Comparison Map** embedded directly in `/agent`: zoomable SVG plan view with Rev A / Rev B layer toggles, displacement vectors, violation highlights, and hover tooltips showing rule codes, clearances, and `待核实高程` flags.
+  - **2D Horizontal + 3D Vertical Clearance Rules (`geobim_sheet/rules.py`)** + **Vertical Bury-Depth Profile Strip** on the A3 comparison PDF: checks water, slurry/tailings, power cable trenches, flood drainage ditches, and bench slopes against minimum horizontal & vertical clearances, avoiding false clashes on deep crossings while strictly flagging missing bury depth as `待核实高程`.
+  - **Standards-Compliant BCF 2.1 (`.bcfzip`) Export (`geobim_sheet/bcf.py`)**: every review exports 4 verified engineering deliverables—**A3 Comparison PDF**, **UTF-8-SIG CSV Issue Register**, **Editable 2D DXF**, and **BCF 2.1 `.bcfzip`** linking IFC `GlobalId`s & orthographic viewpoints for Revit / Navisworks / Solibri.
+  - Built-in **CGCS2000 (`EPSG:4547`) Mineworks Concentrator** scenarios (`mineworks`, `mineworks_dxf`, `mineworks_dup`) alongside generic site scenarios (`normal`, `id_changed`, `duplicate_pumps`, `missing_crs`), with scenario-linked engineering prompt presets.
+  - Direct **CAD `.dxf` utility layer ingestion** in projected CRS metres in addition to WGS 84 GeoJSON, plus **explicit two-step georeferencing (`georeference_project`)** for IFCs missing `IfcMapConversion`.
   - Compares two IFC revisions prioritizing IFC `GlobalId`; when `GlobalId` changes on re-export, proposes candidate matches by unique `Tag` + `IfcClass` with rationale, or returns ambiguous candidates for confirmation.
   - Handles duplicate asset names (e.g., two pump houses `SP-101` / `SP-102` or `P-101` / `P-102`): pauses, persists task state and pending question, lists candidates with tags, and resumes from the saved state once the engineer chooses.
   - Full traceability to `project_id`, Rev A / Rev B filenames, IFC `GlobalId`, `Tag`, GIS/DXF source file, layer, utility ID, rule code, and EPSG CRS.
